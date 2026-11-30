@@ -1,0 +1,26 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { SessionsStore } from "../../src/sessions/store.js";
+
+describe("sessions persist", () => {
+  afterEach(() => {
+    SessionsStore._dataDir = undefined;
+    SessionsStore._sessions.clear();
+  });
+
+  it("survives rebind from disk", () => {
+    const dataDir = mkdtempSync(path.join(tmpdir(), "melobox-sessions-"));
+    SessionsStore.bind(dataDir);
+    const created = SessionsStore.create({ mode: "agent", title: "持久会话" });
+    SessionsStore.appendMessage(created.id, { role: "user", content: "你好" });
+
+    SessionsStore._sessions.clear();
+    SessionsStore.bind(dataDir);
+    const loaded = SessionsStore.get(created.id);
+    expect(loaded?.title).toBe("持久会话");
+    expect(loaded?.messages).toHaveLength(1);
+    expect(loaded?.messages[0]?.content).toBe("你好");
+  });
+});

@@ -1,0 +1,19 @@
+{
+  "hub": "http://127.0.0.1:8787",
+  "clientId": "desktop-1",
+  "controlPort": 18787,
+  "voice": {
+    "fallbackToStub": true,
+    "wake": {
+      "engine": "stub",
+      "keyword": "你好小盒"
+    },
+    "asr": {
+      "backend": "stub"
+    },
+    "tts": {
+      "backend": "stub",
+      "enabled": false
+    }
+  }
+}

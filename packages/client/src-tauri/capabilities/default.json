@@ -1,0 +1,8 @@
+{
+  "identifier": "default",
+  "description": "MeloBox desktop shell — UI may call local CLI status helpers",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

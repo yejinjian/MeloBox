@@ -1,0 +1,6 @@
+{
+  "name": "@melobox/skills",
+  "version": "0.0.1",
+  "private": true,
+  "description": "MeloBox 内置家庭 skill 播种包"
+}

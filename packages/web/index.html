@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MeloBox</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem("melobox.appearance");
+          var s = raw ? JSON.parse(raw) : {};
+          var mode = s.colorMode || "system";
+          var dark =
+            mode === "dark" ||
+            (mode === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+          if (typeof s.primaryColor === "string" && /^#[0-9a-fA-F]{6}$/.test(s.primaryColor)) {
+            var p = s.primaryColor;
+            var root = document.documentElement.style;
+            root.setProperty("--primary", p);
+            root.setProperty("--ring", p);
+            if (dark) {
+              root.setProperty("--background", "color-mix(in oklab, " + p + " 16%, black)");
+              root.setProperty("--card", "color-mix(in oklab, " + p + " 22%, black)");
+            } else {
+              root.setProperty("--background", "color-mix(in oklab, " + p + " 7%, white)");
+              root.setProperty("--card", "color-mix(in oklab, " + p + " 4%, white)");
+            }
+          }
+          if (
+            s.fontSize === 14 ||
+            s.fontSize === 16 ||
+            s.fontSize === 18 ||
+            s.fontSize === 20
+          ) {
+            document.documentElement.style.setProperty("--app-font-size", s.fontSize + "px");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

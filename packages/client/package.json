@@ -1,0 +1,17 @@
+{
+  "name": "@melobox/client",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:cli": "node ./scripts/prepare-cli-sidecar.mjs",
+    "dev": "tauri dev",
+    "build": "pnpm run prepare:cli && tauri build",
+    "tauri": "tauri",
+    "typecheck": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6"
+  }
+}

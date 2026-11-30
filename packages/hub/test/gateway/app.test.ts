@@ -1,0 +1,215 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { AgentsStore } from "../../src/agents/store.js";
+import { createApp } from "../../src/gateway/app.js";
+import type { OpenAiCompatibleClient } from "../../src/models/openaiCompatible.js";
+import { SessionsStore } from "../../src/sessions/store.js";
+import { UsageStore } from "../../src/usage/store.js";
+import { createTestWorkspace } from "../helpers/workspace.js";
+
+const mockLlm: OpenAiCompatibleClient = {
+  async *streamChat() {
+    yield "你好";
+    yield "，家庭";
+  },
+  async completeChat() {
+    throw new Error("本测试不应调用 completeChat");
+  },
+};
+
+describe("hub gateway", () => {
+  afterEach(() => {
+    SessionsStore.clear();
+    UsageStore.clear();
+    AgentsStore.reset();
+  });
+
+  it("reports health", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+    const res = await app.request("/api/health");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.skills).toBeGreaterThanOrEqual(5);
+  });
+
+  it("creates a session and streams a turn", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+    const created = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "chat" }),
+    });
+    expect(created.status).toBe(201);
+    const session = await created.json();
+
+    const patched = await app.request(`/api/sessions/${session.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "agent" }),
+    });
+    expect(patched.status).toBe(200);
+    expect((await patched.json()).mode).toBe("agent");
+
+    const stream = await app.request(`/api/sessions/${session.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "你好小盒" }),
+    });
+    expect(stream.status).toBe(200);
+    const text = await stream.text();
+    expect(text).toContain("event: token");
+    expect(text).toContain("你好");
+    expect(text).toContain("event: done");
+
+    const loaded = SessionsStore.get(session.id);
+    expect(loaded?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(loaded?.messages[1]?.content).toBe("你好，家庭");
+  });
+
+  it("inbound routes and streams with meta", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+    const stream = await app.request("/api/inbound", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "今天天气如何", clientId: "cli-1" }),
+    });
+    expect(stream.status).toBe(200);
+    const text = await stream.text();
+    expect(text).toContain("event: meta");
+    expect(text).toContain("family-weather");
+    expect(text).toContain("event: token");
+    expect(text).toContain("background");
+
+    const usage = await app.request("/api/usage");
+    expect((await usage.json()).summary.calls).toBeGreaterThanOrEqual(1);
+  });
+
+  it("lists skills and writes wiki via API", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+
+    const skills = await app.request("/api/skills");
+    expect((await skills.json()).items.length).toBeGreaterThanOrEqual(5);
+
+    const written = await app.request("/api/wiki", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "demo", title: "演示", content: "hello wiki" }),
+    });
+    expect(written.status).toBe(201);
+
+    const listed = await app.request("/api/wiki?q=hello");
+    expect((await listed.json()).items[0].slug).toBe("demo");
+  });
+
+  it("agent mode 记一下 writes wiki without LLM key", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+    const created = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "agent" }),
+    });
+    const session = await created.json();
+
+    const stream = await app.request(`/api/sessions/${session.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "记一下周六烧烤" }),
+    });
+    const text = await stream.text();
+    expect(text).toContain("已写入 Wiki");
+    expect(workspace.wiki.list().some((p) => p.content.includes("周六烧烤"))).toBe(true);
+  });
+
+  it("creates job and SSE flushes pending delivery", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+    const created = await app.request("/api/jobs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "reminder",
+        title: "测试",
+        text: "到点了",
+        schedule: { kind: "once", at: new Date(Date.now() - 500).toISOString() },
+      }),
+    });
+    expect(created.status).toBe(201);
+    const job = await created.json();
+
+    // 手动 enqueue 模拟 runner 触发（无在线听筒 → *online orphan）
+    workspace.scheduler.enqueueDeliveries(job, job.text);
+
+    const res = await app.request(
+      "/api/clients/events?clientId=cli-test&ttsEnabled=true",
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let deliveryId: string | undefined;
+    while (!deliveryId) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const match = buffer.match(/event: delivery\ndata: ({.*})/);
+      if (match?.[1]) {
+        deliveryId = (JSON.parse(match[1]) as { id: string }).id;
+      }
+    }
+    await reader.cancel();
+    expect(deliveryId).toBeTruthy();
+
+    const ack = await app.request(`/api/deliveries/${deliveryId}/ack`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clientId: "cli-test" }),
+    });
+    expect(ack.status).toBe(200);
+  });
+
+  it("exposes doctor report without auth", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+    const res = await app.request("/api/doctor");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.service).toBe("melobox-hub");
+    expect(body.checks.some((c: { id: string }) => c.id === "skills")).toBe(true);
+  });
+
+  it("enforces bearer when remote access is enabled", async () => {
+    const { loadConfig } = await import("../../src/config.js");
+    const { openWorkspace } = await import("../../src/workspace.js");
+    const { dataDir, seedDir } = createTestWorkspace();
+    const config = loadConfig({
+      MELOBOX_DATA_DIR: dataDir,
+      MELOBOX_REMOTE_ACCESS: "true",
+      MELOBOX_TOKEN: "secret-token",
+    });
+    const workspace = openWorkspace(config, { seedDir });
+    const app = createApp({ config, llm: mockLlm, workspace });
+
+    const openHealth = await app.request("/api/health");
+    expect(openHealth.status).toBe(200);
+    expect((await openHealth.json()).authRequired).toBe(true);
+
+    const openDoctor = await app.request("/api/doctor");
+    expect(openDoctor.status).toBe(200);
+
+    const denied = await app.request("/api/sessions");
+    expect(denied.status).toBe(401);
+
+    const allowed = await app.request("/api/sessions", {
+      headers: { authorization: "Bearer secret-token" },
+    });
+    expect(allowed.status).toBe(200);
+  });
+});

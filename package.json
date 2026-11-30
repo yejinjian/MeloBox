@@ -1,0 +1,20 @@
+{
+  "name": "melobox",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @melobox/hub --filter @melobox/web dev",
+    "dev:hub": "pnpm --filter @melobox/hub dev",
+    "dev:web": "pnpm --filter @melobox/web dev",
+    "dev:cli": "pnpm --filter @melobox/cli dev",
+    "dev:client": "pnpm --filter @melobox/client dev",
+    "build": "pnpm -r --filter @melobox/hub --filter @melobox/web --filter @melobox/cli build",
+    "build:web": "pnpm --filter @melobox/web build",
+    "start:hub": "pnpm --filter @melobox/hub start",
+    "test": "pnpm -r --filter @melobox/hub --filter @melobox/web --filter @melobox/cli test",
+    "typecheck": "pnpm -r --filter @melobox/hub --filter @melobox/web --filter @melobox/cli typecheck"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,13 @@
+CountBot/
+node_modules/
+dist/
+*.local
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage/
+.turbo/
+*.log
+.vite/
+packages/hub/data/

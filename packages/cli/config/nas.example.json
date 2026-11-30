@@ -1,0 +1,27 @@
+{
+  "hub": "http://127.0.0.1:8787",
+  "clientId": "nas-living-room",
+  "controlPort": 18787,
+  "voice": {
+    "fallbackToStub": false,
+    "wake": {
+      "engine": "openWakeWord",
+      "keyword": "你好小盒",
+      "command": "/usr/local/bin/melobox-wake",
+      "args": []
+    },
+    "asr": {
+      "backend": "faster_whisper",
+      "command": "/usr/local/bin/melobox-asr",
+      "model": "base",
+      "language": "zh"
+    },
+    "tts": {
+      "backend": "piper",
+      "enabled": true,
+      "command": "piper",
+      "model": "/var/lib/melobox/voices/zh_CN-huayan-medium.onnx",
+      "playCommand": "aplay"
+    }
+  }
+}

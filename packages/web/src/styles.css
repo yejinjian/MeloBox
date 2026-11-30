@@ -1,0 +1,39 @@
+:root {
+  color-scheme: light;
+  --bg: #f3efe6;
+  --ink: #1c1915;
+  --muted: #6b645a;
+  --panel: rgba(255, 252, 246, 0.86);
+  --line: rgba(28, 25, 21, 0.12);
+  --accent: #0f6b5c;
+  --accent-soft: #d7efe9;
+  --danger: #9b2c2c;
+  --radius: 18px;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
+  --font-body: "Avenir Next", "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 10% -10%, #dff5ee 0%, transparent 55%),
+    radial-gradient(900px 500px at 100% 0%, #f7e4c8 0%, transparent 50%),
+    linear-gradient(180deg, #f7f3ea 0%, #ebe4d6 100%);
+}
+
+button,
+textarea {
+  font: inherit;
+}

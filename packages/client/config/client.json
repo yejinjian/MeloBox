@@ -1,0 +1,6 @@
+{
+  "hubUrl": "http://127.0.0.1:8787",
+  "controlPort": 18787,
+  "cliConfig": "packages/cli/config/desktop.example.json",
+  "token": ""
+}

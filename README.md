@@ -7,11 +7,12 @@
 以 [docs/requirements/p0-产品功能与现状.md](docs/requirements/p0-产品功能与现状.md) 为准。缺口与 PR 切分见 [docs/plans/p0-多pr方案.md](docs/plans/p0-多pr方案.md)。
 
 - **M0（已有）**：Hub + Web 一轮 OpenAI-compatible 对话 + Agent/对话双模式
-- **M1（部分）**：`melobox-cli` daemon + 127.0.0.1 控制口 + 可插拔语音接口（**仍为 stub**）+ 文本入站
+- **M1（部分）**：`melobox-cli` daemon + 127.0.0.1 控制口 + 可插拔语音接口（已实现 process wake / faster-whisper / Piper 子进程；`desktop.example.json` 仍默认 stub）+ 文本入站。真实引擎 live 麦路径未跑
 - **M2（部分）**：Router（规则，然后独立小模型槽，再默认）+ Agent 落盘（含 skills）与设置页配置 + `/api/inbound` 后台接会话 + 用量计数。关键字 live 与路由 perf 未测
-- **M3（部分）**：五项 Skill 播种 + 启停 + Hub 导入 API + Wiki 页；**有 Key 时 Agent 工具环未通**，「记一下」仅无 Key 捷径
-- **M4（部分）**：Scheduler / 通知 / 心跳投递 / MCP tasks 薄门 / 沙箱模块 / Tauri 壳均有骨架；**调度多在内存**，沙箱未进回合，Tauri `externalBin` 未打入 CLI
+- **M3（部分）**：五项 Skill 播种 + 启停 + Hub 导入 API + Wiki 页；有 Key 时 Agent 工具环已通（wiki/file/shell/web/weather/tasks），无 Key 走本地捷径
+- **M4（部分）**：Scheduler / 通知 / 心跳投递 / MCP tasks 薄门 / 沙箱 / Tauri 壳均有骨架；调度与通知已落盘 `scheduler.json`（听筒在线态在内存），沙箱已进回合，Tauri `externalBin` 已配并 prepare 拷贝 CLI（完整 `tauri build` 未跑）
 - **M5（部分）**：远程令牌、doctor、工作台调度/通知、NAS 文档、闹钟 e2e 测试有基础；完整听筒验收未过
+- **SQLite（本分支）**：`dataDir/melobox.db` schema v2（`personalities` + `sessions`/`messages`）；Agent 绑定性格并注入系统提示，工作台设置页可选性格；`SessionsStore` 改读 SQLite，启动时一次性从 `sessions.json` 迁入并改名 `.migrated`
 - **Hub 托管 Web**：`packages/web` 构建产物由 Hub 在 `/` 提供（手机/局域网直连 `:8787`）
 
 ## 开发
@@ -69,6 +70,6 @@ pnpm typecheck
 |----|------|
 | `packages/hub` | 中枢 Node API + 托管 web dist |
 | `packages/web` | 工作台 SPA（Hub / Tauri 共用） |
-| `packages/cli` | 听筒 CLI（单一二进制；M1 stub 语音） |
+| `packages/cli` | 听筒 CLI（单一二进制；可插拔语音，示例默认 stub） |
 | `packages/client` | Tauri 壳（嵌入 web + melobox-cli sidecar） |
 | `packages/skills` | 内置技能播种包（M3） |

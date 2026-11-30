@@ -3,13 +3,13 @@ status: accepted
 date: 2026-11-30
 ---
 
-# Hub 以 SQLite 承载结构化配置，性格先行
+# Hub 以 SQLite 承载结构化配置（性格与会话）
 
 ## Decision
 
-**中枢在 `dataDir/melobox.db` 使用 SQLite。Phase 1 只落 `personalities`（及 Agent 对性格的引用）；会话消息仍用 `sessions.json`，Phase 2 再迁入同一库。**
+**中枢在 `dataDir/melobox.db` 使用 SQLite（schema v2）。`personalities` 与 `sessions`/`messages` 同库：性格先行已落，会话消息在本分支一并迁入并完成从 `sessions.json` 的一次性迁移。**
 
-驱动选用同步 `better-sqlite3`。内置性格以代码种子写入，表空才播种；之后以库为准，允许自建性格行。
+驱动选用同步 `better-sqlite3`。内置性格以代码种子写入，表空才播种；之后以库为准，允许自建性格行。`SessionsStore` 改读 SQLite，启动时若 `sessions` 表为空且 `sessions.json` 可读，则在一个事务里导入并把原文件改名 `sessions.json.migrated`；表里已有行则跳过，重复 bind 不会插入第二份。
 
 ## Context
 
@@ -25,5 +25,6 @@ date: 2026-11-30
 
 - Hub 启动时打开/迁移 `melobox.db`；性格 CRUD 与注入读库
 - Agent 仍可暂存 `agents.json`，但通过 `personalityId`（及可选 `customPersonality`）引用库内性格
-- Phase 2 将 `sessions` / `messages` 迁入同一库，并淘汰消息侧 JSON
+- `sessions` / `messages` 已迁入同一库；`sessions.json` 在迁移成功后改名 `sessions.json.migrated`，不再作为运行时存储
+- 消息侧 JSON 已淘汰；调度与 Agent 配置仍各自落 `scheduler.json` / `agents.json`（见各自 ADR）
 - 重评触发：需要多机共享库或改为嵌入式以外的存储

@@ -275,7 +275,7 @@ onUnmounted(() => {
           <span>人设</span>
           <Textarea v-model="persona.text" rows="6" placeholder="默认助手性格描述" />
         </label>
-        <p class="text-xs text-muted-foreground">这里只改默认 Agent 的名称和人设。技能绑定在 Agent 页。</p>
+        <p class="text-xs text-muted-foreground">这里只改默认 Agent 的名称和人设。性格和技能在 Agent 页。</p>
       </TabsContent>
 
       <TabsContent value="agents" class="pt-3">

@@ -13,6 +13,8 @@ export type AgentWrite = {
   keywords?: string[];
   aliases?: string[];
   skills?: string[];
+  personalityId?: string;
+  customPersonality?: string;
   model?: string;
 };
 

@@ -1,3 +1,4 @@
+import { agentSystemPersona } from "../agents/personaCompose.js";
 import { AgentsStore } from "../agents/store.js";
 import { runAssistantTurn } from "../agents/runTurn.js";
 import type { OpenAiCompatibleClient } from "../models/openaiCompatible.js";
@@ -49,7 +50,7 @@ export function createSchedulerRunner(opts: {
         userText: job.text,
         client: opts.llm,
         model: (session.useCustomConfig && session.model) || agent?.model || model(),
-        persona: agent?.persona,
+        persona: agentSystemPersona(agent),
         skills: opts.workspace.skills,
         skillSlugs: agent?.skills ?? [],
         wiki: opts.workspace.wiki,

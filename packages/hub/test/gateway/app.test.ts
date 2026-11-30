@@ -174,6 +174,74 @@ describe("hub gateway", () => {
     expect(ack.status).toBe(200);
   });
 
+  it("lists 12 personalities and rejects builtin edits", async () => {
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm: mockLlm, workspace });
+
+    const listed = await app.request("/api/personalities");
+    expect(listed.status).toBe(200);
+    const items = (await listed.json()).items as Array<{ id: string; name: string }>;
+    expect(items).toHaveLength(12);
+    expect(items.map((item) => item.id)).toContain("grumpy");
+    expect(items.map((item) => item.id)).toContain("zen");
+
+    const blocked = await app.request("/api/personalities/gentle", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "改名" }),
+    });
+    expect(blocked.status).toBe(403);
+
+    const created = await app.request("/api/personalities", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "家里的猫",
+        description: "喵",
+        traits: ["软"],
+        speakingStyle: "短句。",
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect((await created.json()).isBuiltin).toBe(false);
+
+    const again = await app.request("/api/personalities");
+    expect((await again.json()).items).toHaveLength(13);
+  });
+
+  it("injects the default agent personality into the system prompt", async () => {
+    const seen: string[] = [];
+    const llm: OpenAiCompatibleClient = {
+      async *streamChat(input) {
+        const system = input.messages.find((message) => message.role === "system");
+        if (system && system.role === "system") seen.push(system.content);
+        yield "好";
+      },
+      async completeChat() {
+        throw new Error("本测试不应调用 completeChat");
+      },
+    };
+    const { config, workspace } = createTestWorkspace();
+    const app = createApp({ config, llm, workspace });
+    const created = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "chat", agentId: "family-helper" }),
+    });
+    expect(created.status).toBe(201);
+    const session = await created.json();
+
+    const stream = await app.request(`/api/sessions/${session.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "在吗" }),
+    });
+    expect(stream.status).toBe(200);
+    await stream.text();
+    expect(seen[0]).toContain("## Personality");
+    expect(seen[0]).toContain("性格: 软萌助手");
+  });
+
   it("exposes doctor report without auth", async () => {
     const { config, workspace } = createTestWorkspace();
     const app = createApp({ config, llm: mockLlm, workspace });

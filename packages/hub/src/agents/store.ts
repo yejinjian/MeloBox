@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { defaultAgentSkills, normalizeSkillList } from "./skillDefaults.js";
+import { closeDatabase, openDatabase } from "../db/open.js";
+import { defaultAgentPersonality } from "./personaCompose.js";
 import { loadAgentsSnapshot, saveAgentsSnapshot } from "./persist.js";
+import { defaultAgentSkills, normalizeSkillList } from "./skillDefaults.js";
 import type { AgentDef, AgentInput } from "./types.js";
 
 const now = () => new Date().toISOString();
@@ -16,6 +18,7 @@ function seedAgents(): AgentDef[] {
       keywords: [],
       aliases: ["小盒", "家庭助手", "family-helper"],
       skills: defaultAgentSkills("family-helper"),
+      personalityId: defaultAgentPersonality("family-helper"),
       createdAt: ts,
       updatedAt: ts,
     },
@@ -26,6 +29,7 @@ function seedAgents(): AgentDef[] {
       keywords: ["笔记", "记一下", "wiki", "备忘"],
       aliases: ["笔记助手", "family-notes"],
       skills: defaultAgentSkills("family-notes"),
+      personalityId: defaultAgentPersonality("family-notes"),
       createdAt: ts,
       updatedAt: ts,
     },
@@ -36,6 +40,7 @@ function seedAgents(): AgentDef[] {
       keywords: ["天气", "气温", "下雨", "穿什么"],
       aliases: ["天气助手", "family-weather"],
       skills: defaultAgentSkills("family-weather"),
+      personalityId: defaultAgentPersonality("family-weather"),
       createdAt: ts,
       updatedAt: ts,
     },
@@ -50,6 +55,7 @@ export const AgentsStore = {
   bind(dataDir: string): void {
     const resolved = path.resolve(dataDir);
     const loaded = loadAgentsSnapshot(resolved);
+    openDatabase(resolved);
     this._dataDir = resolved;
     if (!loaded) {
       const seeded = seedAgents();
@@ -60,7 +66,7 @@ export const AgentsStore = {
     }
     this._agents = new Map(loaded.items.map((agent) => [agent.id, agent]));
     this._defaultAgentId = loaded.defaultAgentId;
-    if (loaded.backfillSkills) this.persist();
+    if (loaded.backfillSkills || loaded.backfillPersonality) this.persist();
   },
 
   persist(): void {
@@ -100,6 +106,8 @@ export const AgentsStore = {
       keywords: input.keywords ?? [],
       aliases: input.aliases ?? [],
       skills: normalizeSkillList(input.skills ?? []),
+      personalityId: input.personalityId?.trim() || defaultAgentPersonality(id),
+      customPersonality: readCustom(input.customPersonality),
       model: input.model?.trim() || undefined,
       createdAt: ts,
       updatedAt: ts,
@@ -119,6 +127,14 @@ export const AgentsStore = {
       keywords: patch.keywords ?? current.keywords,
       aliases: patch.aliases ?? current.aliases,
       skills: patch.skills !== undefined ? normalizeSkillList(patch.skills) : current.skills,
+      personalityId:
+        patch.personalityId !== undefined
+          ? patch.personalityId.trim() || current.personalityId
+          : current.personalityId,
+      customPersonality:
+        patch.customPersonality !== undefined
+          ? readCustom(patch.customPersonality)
+          : current.customPersonality,
       model: patch.model !== undefined ? patch.model.trim() || undefined : current.model,
       updatedAt: now(),
     };
@@ -132,8 +148,14 @@ export const AgentsStore = {
     this._dataDir = undefined;
     this._agents = new Map(seedAgents().map((a) => [a.id, a]));
     this._defaultAgentId = "family-helper";
+    closeDatabase();
   },
 };
+
+function readCustom(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed || undefined;
+}
 
 function slugify(name: string): string {
   return name

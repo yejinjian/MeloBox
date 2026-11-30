@@ -32,12 +32,16 @@ describe("agents store persist", () => {
 
     AgentsStore.bind(dataDir);
     expect(AgentsStore.getDefaultId()).toBe(created.id);
+    expect(AgentsStore.get("family-helper")?.personalityId).toBe("cute");
+    expect(AgentsStore.get("family-notes")?.personalityId).toBe("blunt");
+    expect(AgentsStore.get("family-weather")?.personalityId).toBe("chatty");
     expect(AgentsStore.get("family-notes")?.skills).toEqual(["family-notes"]);
     expect(AgentsStore.get("family-helper")?.skills).toContain("family-calendar");
     expect(AgentsStore.get(created.id)).toMatchObject({
       persona: "更安静",
       keywords: ["书房"],
       skills: [],
+      personalityId: "gentle",
     });
     expect(AgentsStore.list()).toHaveLength(4);
 
@@ -96,13 +100,17 @@ describe("agents store persist", () => {
 
     AgentsStore.bind(dataDir);
     expect(AgentsStore.get("family-notes")?.skills).toEqual(["family-notes"]);
+    expect(AgentsStore.get("family-notes")?.personalityId).toBe("blunt");
     expect(AgentsStore.get("custom")?.skills).toEqual(["family-calendar"]);
+    expect(AgentsStore.get("custom")?.personalityId).toBe("gentle");
 
     const disk = JSON.parse(readFileSync(file, "utf8")) as {
-      items: Array<{ id: string; skills?: string[] }>;
+      items: Array<{ id: string; skills?: string[]; personalityId?: string }>;
     };
     expect(disk.items.find((item) => item.id === "family-notes")?.skills).toEqual(["family-notes"]);
+    expect(disk.items.find((item) => item.id === "family-notes")?.personalityId).toBe("blunt");
     expect(disk.items.find((item) => item.id === "custom")?.skills).toEqual(["family-calendar"]);
+    expect(disk.items.find((item) => item.id === "custom")?.personalityId).toBe("gentle");
   });
 
   it("leaves a corrupt agents file untouched", () => {

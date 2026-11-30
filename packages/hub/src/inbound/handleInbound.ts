@@ -1,3 +1,4 @@
+import { agentSystemPersona } from "../agents/personaCompose.js";
 import { AgentsStore } from "../agents/store.js";
 import { runAssistantTurn } from "../agents/runTurn.js";
 import type { HubConfig } from "../config.js";
@@ -98,7 +99,7 @@ export async function* streamInboundTurn(
     userText: req.content,
     client: deps.llm,
     model,
-    persona: agent?.persona,
+    persona: agentSystemPersona(agent),
     skills: deps.workspace.skills,
     skillSlugs: agent?.skills ?? [],
     wiki: deps.workspace.wiki,

@@ -1,6 +1,8 @@
 import { serve } from "@hono/node-server";
 import { AgentsStore } from "./agents/store.js";
 import { loadConfig } from "./config.js";
+import { openDatabase } from "./db/open.js";
+import { PersonalitiesStore } from "./db/personalities.js";
 import { createApp } from "./gateway/app.js";
 import { webDistReady } from "./gateway/webStatic.js";
 import { createOpenAiCompatibleClient } from "./models/openaiCompatible.js";
@@ -11,6 +13,7 @@ import { openWorkspace } from "./workspace.js";
 
 const config = loadConfig();
 const workspace = openWorkspace(config);
+openDatabase(config.dataDir);
 AgentsStore.bind(config.dataDir);
 const settings = createSettingsStore(config);
 SessionsStore.bind(config.dataDir);
@@ -43,7 +46,7 @@ serve(
   (info) => {
     console.log(`[melobox-hub] listening on http://${info.address}:${info.port}`);
     console.log(
-      `[melobox-hub] workspace=${workspace.workspaceDir} skills=${workspace.skills.list().length} tz=${settings.getTimezone()}`,
+      `[melobox-hub] workspace=${workspace.workspaceDir} skills=${workspace.skills.list().length} personalities=${PersonalitiesStore.listActive().length} tz=${settings.getTimezone()}`,
     );
     if (webDistReady(config.webDistDir)) {
       console.log(`[melobox-hub] web workbench at /  (dist=${config.webDistDir})`);

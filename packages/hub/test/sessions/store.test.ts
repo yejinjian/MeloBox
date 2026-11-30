@@ -1,9 +1,16 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeDatabase } from "../../src/db/open.js";
 import { SessionsStore } from "../../src/sessions/store.js";
+import { openTestDatabase } from "../helpers/workspace.js";
 
 describe("SessionsStore", () => {
+  beforeEach(() => {
+    openTestDatabase();
+  });
+
   afterEach(() => {
     SessionsStore.clear();
+    closeDatabase();
   });
 
   it("creates a session with default agent mode", () => {

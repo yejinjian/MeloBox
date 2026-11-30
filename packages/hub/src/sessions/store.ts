@@ -1,67 +1,111 @@
 import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import { currentDatabase, openDatabase } from "../db/open.js";
+import { migrateSessionsFromJson } from "../db/sessions.js";
 import type { SessionMode } from "../modes/prompts.js";
-import { loadSessions, saveSessions } from "./persist.js";
-import type { ChatMessage, Session, SessionSummary } from "./types.js";
+import type { ChatMessage, MessageRole, Session, SessionSummary } from "./types.js";
 
 const DEFAULT_AGENT_ID = "family-helper";
 
+const SESSION_COLUMNS =
+  "id, agent_id, mode, title, created_at, updated_at, use_custom_config, model, workspace_subdir";
+
+type SessionRow = {
+  id: string;
+  agent_id: string;
+  mode: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  use_custom_config: number;
+  model: string | null;
+  workspace_subdir: string | null;
+};
+
+type MessageRow = {
+  id: string;
+  role: string;
+  content: string;
+  created_at: string;
+};
+
 export const SessionsStore = {
-  _sessions: new Map<string, Session>(),
-  _dataDir: undefined as string | undefined,
-
   bind(dataDir: string): void {
-    this._dataDir = dataDir;
-    this._sessions.clear();
-    for (const session of loadSessions(dataDir)) {
-      this._sessions.set(session.id, session);
-    }
+    const db = openDatabase(dataDir);
+    migrateSessionsFromJson(db, dataDir);
   },
 
-  persist(): void {
-    if (!this._dataDir) return;
-    saveSessions(this._dataDir, [...this._sessions.values()]);
-  },
+  /** 变更已经写入 SQLite。 */
+  persist(): void {},
 
   create(input?: { mode?: SessionMode; agentId?: string; title?: string }): Session {
+    const db = requireDb();
     const now = new Date().toISOString();
-    const session: Session = {
-      id: randomUUID(),
-      agentId: input?.agentId ?? DEFAULT_AGENT_ID,
-      mode: input?.mode ?? "agent",
-      title: input?.title ?? "新会话",
-      messages: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    this._sessions.set(session.id, session);
-    this.persist();
-    return session;
+    const id = randomUUID();
+    db.prepare(
+      `INSERT INTO sessions (
+        id, agent_id, mode, title, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      input?.agentId ?? DEFAULT_AGENT_ID,
+      input?.mode ?? "agent",
+      input?.title ?? "新会话",
+      now,
+      now,
+    );
+    const created = this.get(id);
+    if (!created) throw new Error("会话写入后无法读取");
+    return created;
   },
 
   list(): SessionSummary[] {
-    return [...this._sessions.values()]
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map(toSummary);
+    const db = requireDb();
+    const rows = db
+      .prepare(
+        `SELECT ${SESSION_COLUMNS},
+                (SELECT COUNT(*) FROM messages WHERE messages.session_id = sessions.id) AS message_count
+         FROM sessions
+         ORDER BY updated_at DESC`,
+      )
+      .all() as Array<SessionRow & { message_count: number }>;
+    return rows.map((row) => ({
+      id: row.id,
+      agentId: row.agent_id,
+      mode: row.mode as SessionMode,
+      title: row.title,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      messageCount: row.message_count,
+    }));
   },
 
   get(id: string): Session | undefined {
-    return this._sessions.get(id);
+    const db = currentDatabase();
+    if (!db) return undefined;
+    const row = getRow(db, id);
+    if (!row) return undefined;
+    return toSession(row, loadMessages(db, id));
   },
 
   /** 该 Agent 最近活跃会话，供「后台接会话」resume。 */
   findActiveByAgentId(agentId: string): Session | undefined {
-    return [...this._sessions.values()]
-      .filter((s) => s.agentId === agentId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    const db = requireDb();
+    const row = db
+      .prepare("SELECT id FROM sessions WHERE agent_id = ? ORDER BY updated_at DESC LIMIT 1")
+      .get(agentId) as { id: string } | undefined;
+    return row ? this.get(row.id) : undefined;
   },
 
   setMode(id: string, mode: SessionMode): Session | undefined {
-    const session = this._sessions.get(id);
-    if (!session) return undefined;
-    session.mode = mode;
-    session.updatedAt = new Date().toISOString();
-    this.persist();
-    return session;
+    const db = requireDb();
+    if (!getRow(db, id)) return undefined;
+    db.prepare("UPDATE sessions SET mode = ?, updated_at = ? WHERE id = ?").run(
+      mode,
+      new Date().toISOString(),
+      id,
+    );
+    return this.get(id);
   },
 
   patch(
@@ -73,54 +117,103 @@ export const SessionsStore = {
       title?: string;
     },
   ): Session | undefined {
-    const session = this._sessions.get(id);
-    if (!session) return undefined;
-    if (patch.useCustomConfig !== undefined) session.useCustomConfig = patch.useCustomConfig;
-    if (patch.model !== undefined) session.model = patch.model.trim() || undefined;
-    if (patch.workspaceSubdir !== undefined) {
-      session.workspaceSubdir = patch.workspaceSubdir.trim() || undefined;
-    }
-    if (patch.title !== undefined) session.title = patch.title.trim() || session.title;
-    session.updatedAt = new Date().toISOString();
-    this.persist();
-    return session;
+    const db = requireDb();
+    const row = getRow(db, id);
+    if (!row) return undefined;
+    const current = toSession(row, []);
+    const title = patch.title !== undefined ? patch.title.trim() || current.title : current.title;
+    const useCustomConfig =
+      patch.useCustomConfig !== undefined ? patch.useCustomConfig : Boolean(current.useCustomConfig);
+    const model = patch.model !== undefined ? patch.model.trim() || null : (current.model ?? null);
+    const workspaceSubdir =
+      patch.workspaceSubdir !== undefined
+        ? patch.workspaceSubdir.trim() || null
+        : (current.workspaceSubdir ?? null);
+
+    db.prepare(
+      `UPDATE sessions
+       SET title = ?, updated_at = ?, use_custom_config = ?, model = ?, workspace_subdir = ?
+       WHERE id = ?`,
+    ).run(title, new Date().toISOString(), useCustomConfig ? 1 : 0, model, workspaceSubdir, id);
+    return this.get(id);
   },
 
   appendMessage(
     id: string,
     message: Omit<ChatMessage, "id" | "createdAt"> & { id?: string; createdAt?: string },
   ): ChatMessage | undefined {
-    const session = this._sessions.get(id);
-    if (!session) return undefined;
+    const db = requireDb();
+    const row = getRow(db, id);
+    if (!row) return undefined;
     const full: ChatMessage = {
       id: message.id ?? randomUUID(),
       role: message.role,
       content: message.content,
       createdAt: message.createdAt ?? new Date().toISOString(),
     };
-    session.messages.push(full);
-    session.updatedAt = full.createdAt;
-    if (session.title === "新会话" && full.role === "user") {
-      session.title = full.content.slice(0, 32) || "新会话";
-    }
-    this.persist();
+    const title =
+      row.title === "新会话" && full.role === "user" ? full.content.slice(0, 32) || "新会话" : row.title;
+    db.transaction(() => {
+      db.prepare(
+        "INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(full.id, id, full.role, full.content, full.createdAt);
+      db.prepare("UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?").run(
+        title,
+        full.createdAt,
+        id,
+      );
+    })();
     return full;
   },
 
   clear(): void {
-    this._sessions.clear();
-    this.persist();
+    const db = currentDatabase();
+    if (!db) return;
+    db.exec("DELETE FROM sessions");
   },
 };
 
-function toSummary(session: Session): SessionSummary {
-  return {
-    id: session.id,
-    agentId: session.agentId,
-    mode: session.mode,
-    title: session.title,
-    createdAt: session.createdAt,
-    updatedAt: session.updatedAt,
-    messageCount: session.messages.length,
+function requireDb(): Database.Database {
+  const db = currentDatabase();
+  if (!db) throw new Error("会话库未打开");
+  return db;
+}
+
+function getRow(db: Database.Database, id: string): SessionRow | undefined {
+  return db.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE id = ?`).get(id) as
+    | SessionRow
+    | undefined;
+}
+
+function loadMessages(db: Database.Database, sessionId: string): ChatMessage[] {
+  const rows = db
+    .prepare(
+      `SELECT id, role, content, created_at
+       FROM messages
+       WHERE session_id = ?
+       ORDER BY created_at ASC, rowid ASC`,
+    )
+    .all(sessionId) as MessageRow[];
+  return rows.map((row) => ({
+    id: row.id,
+    role: row.role as MessageRole,
+    content: row.content,
+    createdAt: row.created_at,
+  }));
+}
+
+function toSession(row: SessionRow, messages: ChatMessage[]): Session {
+  const session: Session = {
+    id: row.id,
+    agentId: row.agent_id,
+    mode: row.mode as SessionMode,
+    title: row.title,
+    messages,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
+  if (row.use_custom_config === 1) session.useCustomConfig = true;
+  if (row.model) session.model = row.model;
+  if (row.workspace_subdir) session.workspaceSubdir = row.workspace_subdir;
+  return session;
 }

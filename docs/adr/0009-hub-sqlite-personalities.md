@@ -7,7 +7,7 @@ date: 2026-11-30
 
 ## Decision
 
-**中枢在 `dataDir/melobox.db` 使用 SQLite（schema v2）。`personalities` 与 `sessions`/`messages` 同库：性格先行已落，会话消息在本分支一并迁入并完成从 `sessions.json` 的一次性迁移。**
+**中枢在 `dataDir/melobox.db` 使用 SQLite（schema v2）。`personalities` 与 `sessions`/`messages` 同库：性格先行已落，会话消息一并迁入并完成从 `sessions.json` 的一次性迁移。**
 
 驱动选用同步 `better-sqlite3`。内置性格以代码种子写入，表空才播种；之后以库为准，允许自建性格行。`SessionsStore` 改读 SQLite，启动时若 `sessions` 表为空且 `sessions.json` 可读，则在一个事务里导入并把原文件改名 `sessions.json.migrated`；表里已有行则跳过，重复 bind 不会插入第二份。
 

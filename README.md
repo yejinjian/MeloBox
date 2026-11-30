@@ -12,7 +12,7 @@
 - **M3（部分）**：五项 Skill 播种 + 启停 + Hub 导入 API + Wiki 页；有 Key 时 Agent 工具环已通（wiki/file/shell/web/weather/tasks），无 Key 走本地捷径
 - **M4（部分）**：Scheduler / 通知 / 心跳投递 / MCP tasks 薄门 / 沙箱 / Tauri 壳均有骨架；调度与通知已落盘 `scheduler.json`（听筒在线态在内存），沙箱已进回合，Tauri `externalBin` 已配并 prepare 拷贝 CLI（完整 `tauri build` 未跑）
 - **M5（部分）**：远程令牌、doctor、工作台调度/通知、NAS 文档、闹钟 e2e 测试有基础；完整听筒验收未过
-- **SQLite（本分支）**：`dataDir/melobox.db` schema v2（`personalities` + `sessions`/`messages`）；Agent 绑定性格并注入系统提示，工作台设置页可选性格；`SessionsStore` 改读 SQLite，启动时一次性从 `sessions.json` 迁入并改名 `.migrated`
+- **SQLite**：`dataDir/melobox.db` schema v2（`personalities` + `sessions`/`messages`）；Agent 绑定性格并注入系统提示，工作台设置页可选性格；`SessionsStore` 改读 SQLite，启动时一次性从 `sessions.json` 迁入并改名 `.migrated`
 - **Hub 托管 Web**：`packages/web` 构建产物由 Hub 在 `/` 提供（手机/局域网直连 `:8787`）
 
 ## 开发

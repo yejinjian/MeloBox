@@ -9,6 +9,10 @@ export interface AgentDef {
   aliases: string[];
   /** 绑定的技能 slug。只这些技能名下的工具可被调用。 */
   skills: string[];
+  /** 性格 id。`custom` 时正文来自 customPersonality。 */
+  personalityId: string;
+  /** personalityId 为 custom 时注入的性格正文。 */
+  customPersonality?: string;
   model?: string;
   createdAt: string;
   updatedAt: string;
@@ -21,5 +25,7 @@ export interface AgentInput {
   keywords?: string[];
   aliases?: string[];
   skills?: string[];
+  personalityId?: string;
+  customPersonality?: string;
   model?: string;
 }

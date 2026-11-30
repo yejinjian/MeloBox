@@ -104,10 +104,12 @@ export async function* runAssistantTurn(input: {
   const skillsSection =
     session.mode === "agent" && skills ? skills.buildPromptSection(1200, boundSkills) : undefined;
   const systemPrompt = buildSystemPrompt(session.mode, persona, skillsSection);
+  // get() 返回快照。用户消息刚写入库，提示词必须再读一次才能带上它。
+  const recorded = SessionsStore.get(session.id) ?? session;
 
   if (session.mode === "agent" && llmConfigured) {
     yield* runToolLoop({
-      session,
+      session: recorded,
       client,
       model,
       systemPrompt,
@@ -119,7 +121,7 @@ export async function* runAssistantTurn(input: {
 
   const llmMessages: LlmMessage[] = [
     { role: "system", content: systemPrompt },
-    ...sessionHistoryAsLlm(session),
+    ...sessionHistoryAsLlm(recorded),
   ];
 
   const promptChars = countPromptChars(llmMessages);

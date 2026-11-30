@@ -1,16 +1,23 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runAssistantTurn } from "../../src/agents/runTurn.js";
+import { closeDatabase } from "../../src/db/open.js";
 import type {
   ModelStep,
   OpenAiCompatibleClient,
   OpenAiTool,
 } from "../../src/models/openaiCompatible.js";
 import { SessionsStore } from "../../src/sessions/store.js";
-import { UsageStore } from "../../src/usage/store.js";
 import { isToolCallId } from "../../src/tools/types.js";
+import { UsageStore } from "../../src/usage/store.js";
+import { openTestDatabase } from "../helpers/workspace.js";
+
+beforeEach(() => {
+  openTestDatabase();
+});
 
 afterEach(() => {
   SessionsStore.clear();
+  closeDatabase();
   UsageStore.clear();
 });
 
@@ -24,6 +31,9 @@ describe("runAssistantTurn tool loop", () => {
       async completeChat(input) {
         round += 1;
         if (round === 1) {
+          expect(input.messages.some((message) => message.role === "user" && message.content === "回显 ping")).toBe(
+            true,
+          );
           expect(input.tools?.some((tool) => tool.function.name === "echo")).toBe(true);
           const id = "call_1";
           if (!isToolCallId(id)) throw new Error("bad id");
@@ -55,9 +65,10 @@ describe("runAssistantTurn tool loop", () => {
     }
 
     expect(chunks.join("")).toBe(`结果：${JSON.stringify({ echo: "ping" })}`);
-    const roles = session.messages.map((m) => m.role);
+    const loaded = SessionsStore.get(session.id);
+    const roles = loaded?.messages.map((m) => m.role);
     expect(roles).toEqual(["user", "event", "assistant"]);
-    expect(session.messages[1]?.content).toBe(`echo: ${JSON.stringify({ echo: "ping" })}`);
+    expect(loaded?.messages[1]?.content).toBe(`echo: ${JSON.stringify({ echo: "ping" })}`);
     expect(round).toBe(2);
   });
 
@@ -65,6 +76,7 @@ describe("runAssistantTurn tool loop", () => {
     const client: OpenAiCompatibleClient = {
       async *streamChat(input) {
         expect(input.messages.every((m) => m.role !== "tool")).toBe(true);
+        expect(input.messages.some((m) => m.role === "user" && m.content === "你好")).toBe(true);
         yield "闲聊";
       },
       async completeChat() {
@@ -84,7 +96,7 @@ describe("runAssistantTurn tool loop", () => {
       chunks.push(token);
     }
     expect(chunks.join("")).toBe("闲聊");
-    expect(session.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(SessionsStore.get(session.id)?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
   });
 
   it("omits tools on the last step and still yields text", async () => {

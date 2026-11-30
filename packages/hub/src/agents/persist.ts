@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { defaultAgentPersonality } from "./personaCompose.js";
 import { defaultAgentSkills, normalizeSkillList } from "./skillDefaults.js";
 import type { AgentDef } from "./types.js";
 
@@ -12,6 +13,8 @@ export interface AgentsSnapshot {
 export type LoadedAgentsSnapshot = AgentsSnapshot & {
   /** 磁盘上有 Agent 缺少 skills，已在内存补齐，调用方应写回。 */
   backfillSkills: boolean;
+  /** 磁盘上有 Agent 缺少 personalityId，已在内存补齐，调用方应写回。 */
+  backfillPersonality: boolean;
 };
 
 export function agentsFile(dataDir: string): string {
@@ -29,6 +32,7 @@ export function loadAgentsSnapshot(dataDir: string): LoadedAgentsSnapshot | null
     defaultAgentId: readDefaultAgentId(raw.defaultAgentId),
     items: parsed.items,
     backfillSkills: parsed.backfillSkills,
+    backfillPersonality: parsed.backfillPersonality,
   };
 }
 
@@ -44,21 +48,43 @@ function readDefaultAgentId(value: unknown): string {
 function parseAgents(
   value: unknown,
   file: string,
-): { items: AgentDef[]; backfillSkills: boolean } {
+): { items: AgentDef[]; backfillSkills: boolean; backfillPersonality: boolean } {
   if (!Array.isArray(value)) throw new Error(`无法读取 ${file}: items 不是数组`);
   let backfillSkills = false;
+  let backfillPersonality = false;
   const items = value.map((item, index) => {
     if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0) {
       throw new Error(`无法读取 ${file}: items[${index}] 缺少 id`);
     }
-    const missing = !Array.isArray(item.skills);
-    if (missing) backfillSkills = true;
+    const missingSkills = !Array.isArray(item.skills);
+    if (missingSkills) backfillSkills = true;
+    const personalityId = readPersonalityId(item.personalityId, item.id);
+    if (personalityId.backfill) backfillPersonality = true;
     return {
       ...(item as unknown as AgentDef),
-      skills: missing ? defaultAgentSkills(item.id) : normalizeSkillList(item.skills),
+      skills: missingSkills ? defaultAgentSkills(item.id) : normalizeSkillList(item.skills),
+      personalityId: personalityId.id,
+      customPersonality: readCustomPersonality(item.customPersonality),
     };
   });
-  return { items, backfillSkills };
+  return { items, backfillSkills, backfillPersonality };
+}
+
+function readPersonalityId(
+  value: unknown,
+  agentId: string,
+): { id: string; backfill: boolean } {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return { id: defaultAgentPersonality(agentId), backfill: true };
+  }
+  const id = value.trim();
+  return { id, backfill: id !== value };
+}
+
+function readCustomPersonality(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
 }
 
 function readJson(file: string): unknown {

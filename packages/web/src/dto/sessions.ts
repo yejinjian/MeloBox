@@ -50,11 +50,30 @@ export const AgentSchema = z.object({
   keywords: z.array(z.string()),
   aliases: z.array(z.string()),
   skills: z.array(z.string()),
+  personalityId: z.string(),
+  customPersonality: z.string().optional(),
   model: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type Agent = z.infer<typeof AgentSchema>;
+
+export const PersonalitySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  traits: z.array(z.string()),
+  speakingStyle: z.string(),
+  isBuiltin: z.boolean(),
+  isActive: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Personality = z.infer<typeof PersonalitySchema>;
+
+export const PersonalityListSchema = z.object({
+  items: z.array(PersonalitySchema),
+});
 
 export const AgentListSchema = z.object({
   defaultAgentId: z.string(),

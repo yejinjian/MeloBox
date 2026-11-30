@@ -138,7 +138,7 @@ trunk
 
 - [x] 更新 [p0-产品功能与现状.md](../requirements/p0-产品功能与现状.md) §3 对应行状态（至 PR-07）  
 - [x] 必要时改 README「当前进度」一句，禁止超前宣称  
-- [ ] 架构 §10 保持「目标里程碑」，不把未交付写成已交付  
+- [x] 架构 §10 保持「目标里程碑」，不把未交付写成已交付（2026-11-30 实况列已校准至代码）  
 
 ---
 
@@ -163,3 +163,4 @@ trunk
 | 2026-11-26 | PR-P0-05 完成（可插拔子进程引擎）；下一刀 PR-P0-06 Tauri externalBin 或 PR-P0-07。 |
 | 2026-11-26 | PR-P0-06 完成（sidecar prepare + 启动解析）；下一刀 PR-P0-07 Agent 配置 UI。 |
 | 2026-11-26 | PR-P0-07 完成（Agent skills 落盘、设置页编辑、独立小模型槽）。live 与 perf 未跑。 |
+| 2026-11-30 | SQLite 分支收口：性格与会话同库（schema v2），SessionsStore 改读 SQLite 并一次性迁移 sessions.json；勾选 §4 架构 §10 项，README/现状/架构/ADR 文案校准至代码。 |

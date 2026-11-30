@@ -5,10 +5,12 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { AgentsStore } from "../agents/store.js";
+import { agentSystemPersona } from "../agents/personaCompose.js";
 import { runAssistantTurn } from "../agents/runTurn.js";
+import { AgentsStore } from "../agents/store.js";
 import type { HubConfig } from "../config.js";
 import { requiresAuth } from "../config.js";
+import { PersonalityError, PersonalitiesStore } from "../db/personalities.js";
 import { buildHubDoctorReport } from "../doctor/report.js";
 import { InboundError, streamInboundTurn } from "../inbound/handleInbound.js";
 import type { OpenAiCompatibleClient } from "../models/openaiCompatible.js";
@@ -72,7 +74,17 @@ const AgentWriteSchema = z.object({
   keywords: z.array(z.string()).optional(),
   aliases: z.array(z.string()).optional(),
   skills: z.array(z.string().min(1).max(64)).max(40).optional(),
+  personalityId: z.string().trim().min(1).max(64).optional(),
+  customPersonality: z.string().max(4_000).optional(),
   model: z.string().optional(),
+});
+
+const PersonalityWriteSchema = z.object({
+  id: z.string().trim().min(1).max(64).optional(),
+  name: z.string().trim().min(1).max(64),
+  description: z.string().trim().min(1).max(2_000),
+  traits: z.array(z.string().trim().min(1).max(32)).max(20),
+  speakingStyle: z.string().trim().min(1).max(4_000),
 });
 
 const SkillEnabledSchema = z.object({
@@ -293,6 +305,37 @@ export function createApp(deps: {
     return c.json(agent);
   });
 
+  app.get("/api/personalities", (c) => c.json({ items: PersonalitiesStore.listActive() }));
+
+  app.post("/api/personalities", async (c) => {
+    const body = PersonalityWriteSchema.parse(await c.req.json());
+    try {
+      const personality = PersonalitiesStore.create(body);
+      return c.json(personality, 201);
+    } catch (err) {
+      if (err instanceof PersonalityError && err.code === "conflict") {
+        return c.json({ error: { code: "conflict", message: err.message } }, 409);
+      }
+      throw err;
+    }
+  });
+
+  app.patch("/api/personalities/:id", async (c) => {
+    const body = PersonalityWriteSchema.partial().parse(await c.req.json());
+    try {
+      const personality = PersonalitiesStore.update(c.req.param("id"), body);
+      if (!personality) {
+        return c.json({ error: { code: "not_found", message: "性格不存在" } }, 404);
+      }
+      return c.json(personality);
+    } catch (err) {
+      if (err instanceof PersonalityError && err.code === "builtin") {
+        return c.json({ error: { code: "forbidden", message: err.message } }, 403);
+      }
+      throw err;
+    }
+  });
+
   app.post("/api/agents/:id/default", (c) => {
     const id = c.req.param("id");
     if (!AgentsStore.get(id)) {
@@ -446,7 +489,7 @@ export function createApp(deps: {
           userText: body.content,
           client: deps.llm,
           model,
-          persona: agent?.persona,
+          persona: agentSystemPersona(agent),
           skills: workspace.skills,
           skillSlugs: agent?.skills ?? [],
           wiki: workspace.wiki,

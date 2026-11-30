@@ -4,6 +4,7 @@ export const ApiPaths = {
   session: (id: string) => `/api/sessions/${id}`,
   sessionMessages: (id: string) => `/api/sessions/${id}/messages`,
   agents: "/api/agents",
+  personalities: "/api/personalities",
   agent: (id: string) => `/api/agents/${id}`,
   agentDefault: (id: string) => `/api/agents/${id}/default`,
   usage: "/api/usage",

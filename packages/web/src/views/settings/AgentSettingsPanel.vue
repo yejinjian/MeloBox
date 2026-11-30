@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { Agent, Skill } from "@/dto/sessions";
+import type { Agent, Personality, Skill } from "@/dto/sessions";
 import { AgentsService } from "@/services/agents";
+import { PersonalitiesService } from "@/services/personalities";
 import { WorkspaceService } from "@/services/workspace";
 
 const agents = ref<Agent[]>([]);
+const personalities = ref<Personality[]>([]);
 const defaultId = ref("");
 const skills = ref<Skill[]>([]);
 const editingId = ref<string | null>(null);
 const name = ref("");
 const persona = ref("");
+const personalityId = ref("gentle");
+const customPersonality = ref("");
 const keywords = ref("");
 const aliases = ref("");
 const model = ref("");
@@ -20,6 +24,9 @@ const selectedSkills = ref<string[]>([]);
 const error = ref<string | null>(null);
 const notice = ref("");
 const saving = ref(false);
+const selectedPersonality = computed(() =>
+  personalities.value.find((item) => item.id === personalityId.value),
+);
 
 function splitList(raw: string): string[] {
   return raw
@@ -32,6 +39,8 @@ function resetForm() {
   editingId.value = null;
   name.value = "";
   persona.value = "";
+  personalityId.value = "gentle";
+  customPersonality.value = "";
   keywords.value = "";
   aliases.value = "";
   model.value = "";
@@ -40,10 +49,17 @@ function resetForm() {
   error.value = null;
 }
 
+function personalityLabel(agent: Agent): string {
+  if (agent.personalityId === "custom") return "自定义";
+  return personalities.value.find((item) => item.id === agent.personalityId)?.name ?? agent.personalityId;
+}
+
 function edit(agent: Agent) {
   editingId.value = agent.id;
   name.value = agent.name;
   persona.value = agent.persona;
+  personalityId.value = agent.personalityId;
+  customPersonality.value = agent.customPersonality ?? "";
   keywords.value = agent.keywords.join("，");
   aliases.value = agent.aliases.join("，");
   model.value = agent.model ?? "";
@@ -59,13 +75,15 @@ function toggleSkill(slug: string) {
 }
 
 async function refresh() {
-  const [list, skillItems] = await Promise.all([
+  const [list, skillItems, personalityItems] = await Promise.all([
     AgentsService.list(),
     WorkspaceService.listSkills(),
+    PersonalitiesService.list(),
   ]);
   agents.value = list.items;
   defaultId.value = list.defaultAgentId;
   skills.value = skillItems;
+  personalities.value = personalityItems;
 }
 
 async function saveAgent() {
@@ -82,6 +100,8 @@ async function saveAgent() {
   const body = {
     name: trimmedName,
     persona: trimmedPersona,
+    personalityId: personalityId.value,
+    customPersonality: customPersonality.value.trim(),
     keywords: splitList(keywords.value),
     aliases: splitList(aliases.value),
     skills: [...selectedSkills.value],
@@ -141,6 +161,8 @@ onMounted(() => {
             </p>
             <p class="text-xs text-muted-foreground">{{ agent.id }}</p>
             <p class="mt-1 text-xs text-muted-foreground">
+              {{ personalityLabel(agent) }}
+              ·
               {{ agent.skills.length ? agent.skills.join("、") : "未绑定技能" }}
             </p>
           </button>
@@ -166,6 +188,25 @@ onMounted(() => {
       <label class="block space-y-1 text-sm">
         <span>人设</span>
         <Textarea v-model="persona" rows="4" />
+      </label>
+      <label class="block space-y-1 text-sm">
+        <span>性格</span>
+        <select
+          v-model="personalityId"
+          class="border-input bg-transparent h-9 w-full rounded-md border px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3"
+        >
+          <option v-for="item in personalities" :key="item.id" :value="item.id">
+            {{ item.name }}
+          </option>
+          <option value="custom">自定义</option>
+        </select>
+        <p v-if="selectedPersonality" class="text-xs text-muted-foreground">
+          {{ selectedPersonality.description }}
+        </p>
+      </label>
+      <label v-if="personalityId === 'custom'" class="block space-y-1 text-sm">
+        <span>自定义性格</span>
+        <Textarea v-model="customPersonality" rows="4" placeholder="这段文字会注入系统提示" />
       </label>
       <label class="block space-y-1 text-sm">
         <span>关键词</span>

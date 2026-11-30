@@ -10,3 +10,4 @@
 | [0006](0006-reminder-broadcast-online.md) | 提醒默认广播在线听筒 | accepted |
 | [0007](0007-single-cli-profile-control-port.md) | 单一 melobox-cli，profile/config 与本机控制口 | accepted |
 | [0008](0008-hub-scheduler-sse-delivery.md) | 中枢拥有调度时钟，听筒经 SSE 收投递 | accepted |
+| [0009](0009-hub-sqlite-personalities.md) | Hub 以 SQLite 承载结构化配置，性格先行 | accepted |

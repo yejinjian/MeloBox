@@ -58,5 +58,48 @@ describe("SessionsService", () => {
     const result = await SessionsService.sendAndStream("s1", "hi", (t) => tokens.push(t));
     expect(tokens.join("")).toBe("早安");
     expect(result.assistantText).toBe("早安");
+    expect(result.tools).toEqual([]);
+  });
+
+  it("surfaces tool events in arrival order without breaking the text stream", async () => {
+    vi.mocked(SessionsApi.streamMessage).mockImplementation(async (_id, _content, onEvent) => {
+      onEvent("token", JSON.stringify({ token: "我先查" }));
+      onEvent("tool", JSON.stringify({ name: "wiki_search", output: '{"ok":true}' }));
+      onEvent("token", JSON.stringify({ token: "到了" }));
+      onEvent("done", "{}");
+    });
+
+    const traces: string[] = [];
+    const result = await SessionsService.sendAndStream(
+      "s1",
+      "查笔记",
+      () => {},
+      (tool) => traces.push(`${tool.name}:${tool.output}`),
+    );
+
+    expect(result.assistantText).toBe("我先查到了");
+    expect(result.tools).toHaveLength(1);
+    expect(traces).toEqual(['wiki_search:{"ok":true}']);
+  });
+
+  it("ignores malformed tool frames instead of failing the turn", async () => {
+    vi.mocked(SessionsApi.streamMessage).mockImplementation(async (_id, _content, onEvent) => {
+      onEvent("tool", "{ not json");
+      onEvent("token", JSON.stringify({ token: "好" }));
+      onEvent("done", "{}");
+    });
+
+    const result = await SessionsService.sendAndStream("s1", "x", () => {});
+    expect(result.assistantText).toBe("好");
+    expect(result.tools).toEqual([]);
+  });
+
+  it("keeps the partial text when the stream reports an error", async () => {
+    vi.mocked(SessionsApi.streamMessage).mockImplementation(async (_id, _content, onEvent) => {
+      onEvent("token", JSON.stringify({ token: "半句" }));
+      onEvent("error", JSON.stringify({ message: "LLM 请求失败 (500)" }));
+    });
+
+    await expect(SessionsService.sendAndStream("s1", "x", () => {})).rejects.toThrow("500");
   });
 });

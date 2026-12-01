@@ -77,7 +77,11 @@ export async function resolveInboundSession(
 export async function* streamInboundTurn(
   req: InboundRequest,
   deps: InboundDeps,
-): AsyncIterable<{ type: "meta"; meta: InboundMeta } | { type: "token"; token: string }> {
+): AsyncIterable<
+  | { type: "meta"; meta: InboundMeta }
+  | { type: "token"; token: string }
+  | { type: "tool"; name: string; output: string }
+> {
   const { session, route } = await resolveInboundSession(req, deps);
   const agent = AgentsStore.get(session.agentId);
 
@@ -94,7 +98,7 @@ export async function* streamInboundTurn(
 
   const model = agent?.model ?? deps.config.openai.model;
   const llmConfigured = deps.llmConfigured ?? Boolean(deps.config.openai.apiKey);
-  for await (const token of runAssistantTurn({
+  for await (const event of runAssistantTurn({
     session,
     userText: req.content,
     client: deps.llm,
@@ -107,7 +111,11 @@ export async function* streamInboundTurn(
     scheduler: deps.workspace.scheduler,
     llmConfigured,
   })) {
-    yield { type: "token", token };
+    if (event.type === "tool") {
+      yield { type: "tool", name: event.name, output: event.output };
+      continue;
+    }
+    yield { type: "token", token: event.token };
   }
 }
 

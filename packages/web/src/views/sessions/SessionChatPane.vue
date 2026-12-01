@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { Session, SessionMode } from "@/dto/sessions";
-import { SessionsService } from "@/services/sessions";
+import { SessionsService, type ToolTrace } from "@/services/sessions";
 import { WorkspaceService } from "@/services/workspace";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +39,7 @@ const session = ref<Session | null>(null);
 const draft = ref("");
 const streaming = ref(false);
 const liveAssistant = ref("");
+const liveTools = ref<ToolTrace[]>([]);
 const error = ref<string | null>(null);
 const attachments = ref<{ name: string; path: string }[]>([]);
 const settingsOpen = ref(false);
@@ -48,21 +49,41 @@ const sessionModel = ref("");
 const settingsSaving = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 
-const messages = computed(() => {
-  const base = session.value?.messages ?? [];
-  if (!liveAssistant.value) return base;
-  return [
-    ...base,
-    {
+type PaneMessage = {
+  id: string;
+  role: "system" | "user" | "assistant" | "event" | "tool";
+  content: string;
+  createdAt: string;
+};
+
+const messages = computed<PaneMessage[]>(() => {
+  const base: PaneMessage[] = session.value?.messages ?? [];
+  if (!streaming.value || (!liveAssistant.value && !liveTools.value.length)) return base;
+  const pending: PaneMessage[] = liveTools.value.map((tool, index) => ({
+    id: `tool-${index}`,
+    role: "tool" as const,
+    content: `${tool.name}: ${tool.output}`,
+    createdAt: new Date().toISOString(),
+  }));
+  if (liveAssistant.value) {
+    pending.push({
       id: "streaming",
-      role: "assistant" as const,
+      role: "assistant",
       content: liveAssistant.value,
       createdAt: new Date().toISOString(),
-    },
-  ];
+    });
+  }
+  return [...base, ...pending];
 });
 
 const mode = computed(() => session.value?.mode ?? "agent");
+
+function roleLabel(role: PaneMessage["role"]): string {
+  if (role === "user") return "你";
+  if (role === "event") return "事件";
+  if (role === "tool") return "工具";
+  return "小盒";
+}
 const canSend = computed(
   () =>
     Boolean(session.value) &&
@@ -122,6 +143,7 @@ async function send() {
   error.value = null;
   streaming.value = true;
   liveAssistant.value = "";
+  liveTools.value = [];
   draft.value = "";
   attachments.value = [];
 
@@ -132,14 +154,22 @@ async function send() {
   };
 
   try {
-    await SessionsService.sendAndStream(session.value.id, payload, (token) => {
-      liveAssistant.value += token;
-    });
+    await SessionsService.sendAndStream(
+      session.value.id,
+      payload,
+      (token) => {
+        liveAssistant.value += token;
+      },
+      (tool) => {
+        liveTools.value.push(tool);
+      },
+    );
     session.value = await SessionsService.get(session.value.id);
   } catch (err) {
     error.value = err instanceof Error ? err.message : "发送失败";
   } finally {
     liveAssistant.value = "";
+    liveTools.value = [];
     streaming.value = false;
   }
 }
@@ -208,11 +238,12 @@ onMounted(() => {
               msg.role === 'user' && 'ml-8 bg-primary/10',
               msg.role === 'assistant' && 'mr-8 bg-card',
               msg.role === 'event' && 'bg-muted text-muted-foreground',
+              msg.role === 'tool' && 'mr-8 bg-muted/60 text-xs text-muted-foreground',
             )
           "
         >
           <header class="mb-1 text-xs text-muted-foreground">
-            {{ msg.role === "user" ? "你" : msg.role === "event" ? "事件" : "小盒" }}
+            {{ roleLabel(msg.role) }}
           </header>
           <p class="whitespace-pre-wrap">{{ msg.content }}</p>
         </article>

@@ -15,9 +15,13 @@ function clientThatRecordsTools(seen: string[][]): OpenAiCompatibleClient {
     async *streamChat() {
       throw new Error("本测试不应调用 streamChat");
     },
-    async completeChat(input) {
+    async completeChat() {
+      throw new Error("Agent 模式不应调用 completeChat");
+    },
+    async *streamStep(input) {
       seen.push((input.tools ?? []).map((tool) => tool.function.name));
-      return { kind: "final", content: "好" };
+      yield { type: "token", token: "好" };
+      yield { type: "step", step: { kind: "final", content: "好" } };
     },
   };
 }
@@ -28,7 +32,7 @@ describe("runAssistantTurn skill filter", () => {
     const seen: string[][] = [];
     const session = SessionsStore.create({ mode: "agent", agentId: "family-notes" });
     const chunks: string[] = [];
-    for await (const token of runAssistantTurn({
+    for await (const event of runAssistantTurn({
       session,
       userText: "整理一条笔记",
       client: clientThatRecordsTools(seen),
@@ -40,7 +44,7 @@ describe("runAssistantTurn skill filter", () => {
       workspaceDir: workspace.workspaceDir,
       scheduler: workspace.scheduler,
     })) {
-      chunks.push(token);
+      if (event.type === "token") chunks.push(event.token);
     }
 
     expect(chunks.join("")).toBe("好");

@@ -484,7 +484,7 @@ export function createApp(deps: {
 
     return streamSSE(c, async (stream) => {
       try {
-        for await (const token of runAssistantTurn({
+        for await (const event of runAssistantTurn({
           session,
           userText: body.content,
           client: deps.llm,
@@ -497,7 +497,14 @@ export function createApp(deps: {
           scheduler,
           llmConfigured,
         })) {
-          await stream.writeSSE({ event: "token", data: JSON.stringify({ token }) });
+          if (event.type === "tool") {
+            await stream.writeSSE({
+              event: "tool",
+              data: JSON.stringify({ name: event.name, output: event.output }),
+            });
+            continue;
+          }
+          await stream.writeSSE({ event: "token", data: JSON.stringify({ token: event.token }) });
         }
         await stream.writeSSE({ event: "done", data: "{}" });
       } catch (err) {
@@ -760,6 +767,13 @@ export function createApp(deps: {
         })) {
           if (event.type === "meta") {
             await stream.writeSSE({ event: "meta", data: JSON.stringify(event.meta) });
+            continue;
+          }
+          if (event.type === "tool") {
+            await stream.writeSSE({
+              event: "tool",
+              data: JSON.stringify({ name: event.name, output: event.output }),
+            });
             continue;
           }
           await stream.writeSSE({ event: "token", data: JSON.stringify({ token: event.token }) });

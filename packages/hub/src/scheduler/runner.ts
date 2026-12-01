@@ -45,7 +45,7 @@ export function createSchedulerRunner(opts: {
 
       const agent = AgentsStore.get(session.agentId);
       let reply = "";
-      for await (const token of runAssistantTurn({
+      for await (const event of runAssistantTurn({
         session,
         userText: job.text,
         client: opts.llm,
@@ -58,7 +58,8 @@ export function createSchedulerRunner(opts: {
         llmConfigured: llmConfigured(),
         // linkContext：默认 runAssistantTurn 已带会话历史；false 时仍走同会话但由上层约定
       })) {
-        reply += token;
+        // agent_run 只关心最终摘要，工具事件与 token 都并进 reply
+        if (event.type === "token") reply += event.token;
       }
 
       const summary = reply.slice(0, 500) || "（无输出）";

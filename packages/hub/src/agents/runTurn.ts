@@ -1,5 +1,10 @@
 import { buildSystemPrompt } from "../modes/prompts.js";
-import type { LlmMessage, OpenAiCompatibleClient } from "../models/openaiCompatible.js";
+import type {
+  LlmMessage,
+  ModelStep,
+  OpenAiCompatibleClient,
+  OpenAiTool,
+} from "../models/openaiCompatible.js";
 import type { SchedulerStore } from "../scheduler/store.js";
 import { SessionsStore } from "../sessions/store.js";
 import type { Session } from "../sessions/types.js";
@@ -19,8 +24,13 @@ import type { ToolDefinition } from "../tools/types.js";
 import { UsageStore } from "../usage/store.js";
 import type { WikiStore } from "../wiki/store.js";
 
-/** 一步 = 一次 completeChat。前 3 步可执行工具，第 4 步不传 tools。 */
+/** 一步 = 一次流式模型请求。前 3 步可执行工具，第 4 步不传 tools。 */
 const MAX_TOOL_STEPS = 4;
+
+/** 回合事件：文字 token 直接渲染；工具事件让工作台看到执行痕迹。 */
+export type TurnEvent =
+  | { type: "token"; token: string }
+  | { type: "tool"; name: string; output: string };
 
 export async function* runAssistantTurn(input: {
   session: Session;
@@ -37,7 +47,7 @@ export async function* runAssistantTurn(input: {
   skillSlugs?: readonly string[];
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
-}): AsyncIterable<string> {
+}): AsyncIterable<TurnEvent> {
   const {
     session,
     userText,
@@ -78,7 +88,7 @@ export async function* runAssistantTurn(input: {
           promptChars: userText.length,
           completionChars: reminder.length,
         });
-        yield reminder;
+        yield { type: "token", token: reminder };
         return;
       }
     }
@@ -95,7 +105,7 @@ export async function* runAssistantTurn(input: {
           promptChars: userText.length,
           completionChars: local.length,
         });
-        yield local;
+        yield { type: "token", token: local };
         return;
       }
     }
@@ -129,7 +139,7 @@ export async function* runAssistantTurn(input: {
   try {
     for await (const token of client.streamChat({ model, messages: llmMessages, signal })) {
       assistant += token;
-      yield token;
+      yield { type: "token", token };
     }
   } finally {
     if (assistant) {
@@ -173,7 +183,7 @@ async function* runToolLoop(input: {
   systemPrompt: string;
   tools: ToolDefinition[];
   signal?: AbortSignal;
-}): AsyncIterable<string> {
+}): AsyncIterable<TurnEvent> {
   const { session, client, model, systemPrompt, tools, signal } = input;
   const registry = createToolRegistry(tools);
 
@@ -184,6 +194,8 @@ async function* runToolLoop(input: {
 
   const promptChars = countPromptChars(llmMessages);
 
+  // 每步的文字都累积进这里：工具轮的前言（「我先查一下」）也要留在会话里，
+  // 不能只留最后一轮的终答，否则用户回看时会觉得工具凭空跑了一次。
   let assistant = "";
   try {
     for (let step = 1; step <= MAX_TOOL_STEPS; step += 1) {
@@ -192,24 +204,28 @@ async function* runToolLoop(input: {
       }
 
       const allowTools = step < MAX_TOOL_STEPS;
-      const stepResult = await client.completeChat({
+      const stepResult = yield* streamOneStep({
+        client,
         model,
         messages: llmMessages,
         tools: allowTools ? registry.openAiTools() : undefined,
         signal,
+        onToken: (token) => {
+          assistant += token;
+        },
       });
 
       if (stepResult.kind === "final") {
-        assistant = stepResult.content;
-        if (assistant) yield assistant;
-        return;
+        return assistant;
       }
 
       if (!allowTools) {
-        assistant =
-          stepResult.content?.trim() || `已达工具步数上限（${MAX_TOOL_STEPS}）。`;
-        yield assistant;
-        return;
+        // 最后一步没给 tools，模型只能出文本；若它仍空手而归，给一句可读的兜底
+        if (assistant.trim()) return assistant;
+        const fallback = `已达工具步数上限（${MAX_TOOL_STEPS}）。`;
+        assistant = fallback;
+        yield { type: "token", token: fallback };
+        return fallback;
       }
 
       llmMessages.push({
@@ -225,6 +241,7 @@ async function* runToolLoop(input: {
           role: "event",
           content: `${call.name}: ${output}`,
         });
+        yield { type: "tool", name: call.name, output };
         llmMessages.push({
           role: "tool",
           toolCallId: call.id,
@@ -233,6 +250,7 @@ async function* runToolLoop(input: {
         });
       }
     }
+    return assistant;
   } finally {
     if (assistant) {
       SessionsStore.appendMessage(session.id, { role: "assistant", content: assistant });
@@ -246,6 +264,32 @@ async function* runToolLoop(input: {
       completionChars: assistant.length,
     });
   }
+}
+
+/**
+ * 跑一步流式模型请求，把 token 立刻转成 `token` 事件推出，
+ * 同时通过 `onToken` 让调用方累积全文；最后返回这一步的 ModelStep。
+ */
+async function* streamOneStep(input: {
+  client: OpenAiCompatibleClient;
+  model: string;
+  messages: LlmMessage[];
+  tools?: readonly OpenAiTool[];
+  signal?: AbortSignal;
+  onToken: (token: string) => void;
+}): AsyncGenerator<TurnEvent, ModelStep, void> {
+  const { client, model, messages, tools, signal, onToken } = input;
+  let step: ModelStep | undefined;
+  for await (const event of client.streamStep({ model, messages, tools, signal })) {
+    if (event.type === "token") {
+      onToken(event.token);
+      yield { type: "token", token: event.token };
+      continue;
+    }
+    step = event.step;
+  }
+  if (!step) throw new Error("模型流没有给出步骤结果");
+  return step;
 }
 
 function sessionHistoryAsLlm(session: Session): LlmMessage[] {

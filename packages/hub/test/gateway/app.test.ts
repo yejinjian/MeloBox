@@ -242,6 +242,115 @@ describe("hub gateway", () => {
     expect(seen[0]).toContain("性格: 软萌助手");
   });
 
+  it("streams agent tokens progressively and forwards tool frames", async () => {
+    let round = 0;
+    const llm: OpenAiCompatibleClient = {
+      async *streamChat() {
+        throw new Error("Agent 模式不应调用 streamChat");
+      },
+      async completeChat() {
+        throw new Error("Agent 模式不应调用 completeChat");
+      },
+      async *streamStep(input) {
+        round += 1;
+        if (round === 1) {
+          yield { type: "token", token: "我先查" };
+          yield {
+            type: "step",
+            step: {
+              kind: "tool_calls",
+              content: "我先查",
+              calls: [
+                {
+                  id: "call_gateway" as never,
+                  name: "wiki_list",
+                  argumentsJson: "{}",
+                },
+              ],
+            },
+          };
+          return;
+        }
+        expect(input.messages.some((m) => m.role === "tool")).toBe(true);
+        yield { type: "token", token: "查到了" };
+        yield { type: "step", step: { kind: "final", content: "查到了" } };
+      },
+    };
+
+    const { config, workspace } = createTestWorkspace();
+    // 显式给一个占位 Key：Agent 模式只有在 llmConfigured 为真时才走工具环
+    const configured = { ...config, openai: { ...config.openai, apiKey: "test-key" } };
+    const app = createApp({ config: configured, llm, workspace });
+    const created = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "agent" }),
+    });
+    const session = await created.json();
+
+    const res = await app.request(`/api/sessions/${session.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "查一下笔记" }),
+    });
+    const text = await res.text();
+
+    // 文字分两次到达：工具前的前言 + 工具后的终答
+    expect(text).toContain('{"token":"我先查"}');
+    expect(text).toContain('{"token":"查到了"}');
+    expect(text).toContain("event: tool");
+    expect(text).toContain('"name":"wiki_list"');
+    // 工具帧必须夹在两段文字之间，否则前端无法按顺序渲染
+    expect(text.indexOf("event: tool")).toBeGreaterThan(text.indexOf('{"token":"我先查"}'));
+    expect(text.indexOf("event: tool")).toBeLessThan(text.indexOf('{"token":"查到了"}'));
+    expect(text).toContain("event: done");
+
+    const loaded = SessionsStore.get(session.id);
+    expect(loaded?.messages.map((m) => m.role)).toEqual(["user", "event", "assistant"]);
+  });
+
+  it("inbound streams tool frames too", async () => {
+    const llm: OpenAiCompatibleClient = {
+      async *streamChat() {
+        throw new Error("不应调用");
+      },
+      async completeChat() {
+        throw new Error("不应调用");
+      },
+      async *streamStep(input) {
+        const hasTool = input.messages.some((m) => m.role === "tool");
+        if (!hasTool) {
+          yield {
+            type: "step",
+            step: {
+              kind: "tool_calls",
+              content: null,
+              calls: [{ id: "call_in" as never, name: "wiki_list", argumentsJson: "{}" }],
+            },
+          };
+          return;
+        }
+        yield { type: "token", token: "好" };
+        yield { type: "step", step: { kind: "final", content: "好" } };
+      },
+    };
+
+    const { config, workspace } = createTestWorkspace();
+    // 同样需要一个占位 Key，否则入站会走无 Key 的本地捷径而不是工具环
+    const configured = { ...config, openai: { ...config.openai, apiKey: "test-key" } };
+    const app = createApp({ config: configured, llm, workspace });
+    const res = await app.request("/api/inbound", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "帮我看看笔记", clientId: "cli-1" }),
+    });
+    const text = await res.text();
+
+    expect(text).toContain("event: meta");
+    expect(text).toContain("event: tool");
+    expect(text).toContain('{"token":"好"}');
+  });
+
   it("exposes doctor report without auth", async () => {
     const { config, workspace } = createTestWorkspace();
     const app = createApp({ config, llm: mockLlm, workspace });

@@ -7,8 +7,15 @@ import type {
   UsageResponse,
 } from "@/dto/sessions";
 
+export interface ToolTrace {
+  name: string;
+  output: string;
+}
+
 export interface StreamTurnResult {
   assistantText: string;
+  /** 本轮执行过的工具，供会话临时展示；持久轨迹留给后续 PR。 */
+  tools: ToolTrace[];
 }
 
 export const SessionsService = {
@@ -61,9 +68,11 @@ export const SessionsService = {
     sessionId: string,
     content: string,
     onToken: (token: string) => void,
+    onTool?: (tool: ToolTrace) => void,
   ): Promise<StreamTurnResult> {
     let assistantText = "";
     let streamError: string | undefined;
+    const tools: ToolTrace[] = [];
 
     await SessionsApi.streamMessage(sessionId, content, (event, data) => {
       if (event === "token") {
@@ -75,6 +84,19 @@ export const SessionsService = {
           }
         } catch {
           // 跳过坏帧，等后续 token
+        }
+        return;
+      }
+      if (event === "tool") {
+        try {
+          const parsed = JSON.parse(data) as { name?: string; output?: string };
+          if (parsed.name) {
+            const trace = { name: parsed.name, output: parsed.output ?? "" };
+            tools.push(trace);
+            onTool?.(trace);
+          }
+        } catch {
+          // 工具帧坏了不影响文字流，直接跳过
         }
         return;
       }
@@ -92,7 +114,7 @@ export const SessionsService = {
       throw new Error(streamError);
     }
 
-    return { assistantText };
+    return { assistantText, tools };
   },
 
   toOptimisticUserMessage(content: string): ChatMessage {
